@@ -7,6 +7,7 @@ export default function CookLayout({ children }: LayoutProps<"/">) {
       title="Cook"
       nav={[
         { href: "/cook", label: "Dashboard" },
+        { href: "/cook/meals", label: "Meals" },
         { href: "/cook/profile", label: "Profile" },
       ]}
     >

@@ -41,7 +41,7 @@ export default function CookProfilePage() {
 
 const STATUS_TEXT: Record<Profile["approval_status"], string> = {
   pending: "Your application is waiting for review.",
-  approved: "You're approved. You can start listing meals once listings open.",
+  approved: "You're approved. Add your meals and put up to five on sale at a time.",
   rejected: "Your application was not approved.",
   suspended: "Your account is suspended.",
 };

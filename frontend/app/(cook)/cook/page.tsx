@@ -9,6 +9,10 @@ export default function CookDashboardPage() {
         <Link href="/cook/profile" className="underline">
           profile
         </Link>
+        . Once you&apos;re approved, add and list your{" "}
+        <Link href="/cook/meals" className="underline">
+          meals
+        </Link>
         .
       </p>
     </section>

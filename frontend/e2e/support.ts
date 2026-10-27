@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 // Needs the real API (local/test env, console SMS provider) for the dev OTP lookup.
 export const API_URL = process.env.E2E_API_URL;
@@ -28,4 +28,61 @@ export async function grantRole(page: Page, phone: string, role: string): Promis
     data: { phone, role },
   });
   expect(response.ok()).toBeTruthy();
+}
+
+/** Sign in through the API alone (no browser page) and return a bearer header. */
+export async function apiSignIn(
+  request: APIRequestContext,
+  phone: string,
+): Promise<Record<string, string>> {
+  await request.post(`${API_URL}/api/v1/auth/otp/request`, { data: { phone } });
+  const otp = await request.get(`${API_URL}/api/v1/auth/_dev/last-otp`, { params: { phone } });
+  const { code } = (await otp.json()) as { code: string };
+  const verified = await request.post(`${API_URL}/api/v1/auth/otp/verify`, {
+    data: { phone, code },
+  });
+  expect(verified.ok()).toBeTruthy();
+  const { access_token } = (await verified.json()) as { access_token: string };
+  return { Authorization: `Bearer ${access_token}` };
+}
+
+/**
+ * A signed-in, approved cook in a new browser context: applies and adds an address through
+ * the UI, then an admin approves them through the API.
+ */
+export async function approvedCook(browser: Browser, kitchen: string): Promise<Page> {
+  const cook = await (await browser.newContext()).newPage();
+  await cook.goto("/login?next=%2Fbecome-a-cook");
+  await signIn(cook, randomPhone());
+  await cook.getByLabel("Kitchen name").fill(kitchen);
+  await cook.getByRole("button", { name: "Apply" }).click();
+  await expect(cook.getByTestId("approval-status")).toHaveText("pending");
+
+  const address = cook.getByRole("form", { name: "Home address" });
+  await address.getByLabel("Address line 1").fill("12 Temple Street");
+  await address.getByLabel("City").fill("Hyderabad");
+  await address.getByLabel("Pincode").fill("500001");
+  await address.getByLabel("Latitude").fill("17.385");
+  await address.getByLabel("Longitude").fill("78.4867");
+  await address.getByRole("button", { name: "Save address" }).click();
+  await expect(address.getByRole("status")).toHaveText("Address saved");
+
+  const adminPhone = randomPhone();
+  await grantRole(cook, adminPhone, "admin");
+  const admin = await apiSignIn(cook.request, adminPhone);
+  const pending = await cook.request.get(`${API_URL}/api/v1/admin/cooks`, {
+    params: { status: "pending" },
+    headers: admin,
+  });
+  const cooks = (await pending.json()) as { id: string; display_name: string }[];
+  const cookId = cooks.find((c) => c.display_name === kitchen)?.id;
+  expect(cookId).toBeTruthy();
+  const approved = await cook.request.post(`${API_URL}/api/v1/admin/cooks/${cookId}/approve`, {
+    headers: admin,
+  });
+  expect(approved.ok()).toBeTruthy();
+
+  await cook.reload();
+  await expect(cook.getByTestId("approval-status")).toHaveText("approved");
+  return cook;
 }
