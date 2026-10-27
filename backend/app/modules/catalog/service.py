@@ -10,20 +10,33 @@ count (create_listing with activate, activate_listing) runs `_lock_and_count_act
 it locks the cook's profile row, then the cook's listing rows (SELECT ... FOR UPDATE), and
 counts. Concurrent attempts for one cook therefore queue behind each other and each sees the
 previous one's result, so the sixth is refused with a 409 instead of slipping through.
+A listing also can't be activated while its meal has a photo still being processed.
+
+Photo lifecycle (ADR 0005):
+
+    start_photo_upload   -> a presigned PUT into the private uploads bucket
+    finish_photo_upload  -> a pending MealPhotoUpload row, and a job queued on the outbox
+    process_photo_upload -> re-verifies and re-encodes the original, writes the media objects,
+                            then attaches the key to the meal; or marks the upload failed.
+                            Either way it then deletes the original.
 """
 
 import asyncio
+import logging
 import uuid
+from collections.abc import Sequence
+from typing import Any, get_args
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.modules.cooks.service as cooks
 from app.core import images
-from app.core.db import utcnow
+from app.core.db import get_sessionmaker, utcnow
 from app.core.errors import ConflictError, NotFoundError, UnprocessableError
-from app.core.storage import ObjectStorage
+from app.core.outbox import enqueue, subscribe
+from app.core.storage import ObjectStorage, get_storage
 from app.modules.catalog.models import (
     MAX_ACTIVE_LISTINGS,
     VEGETARIAN,
@@ -33,7 +46,9 @@ from app.modules.catalog.models import (
     Listing,
     ListingStatus,
     Meal,
+    MealPhotoUpload,
     MealStatus,
+    PhotoUploadStatus,
 )
 from app.modules.catalog.schemas import (
     CookMealsOut,
@@ -45,26 +60,34 @@ from app.modules.catalog.schemas import (
     MealDetail,
     MealPage,
     MealUpdate,
+    PendingPhotoOut,
     PhotoOut,
     PhotoUploadOut,
     PublicPhoto,
     UploadContentType,
 )
 
+log = logging.getLogger(__name__)
+
 MAX_PHOTOS = 5
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 UPLOAD_URL_SECONDS = 600
+UPLOAD_TYPES = frozenset(get_args(UploadContentType))
+
+# Outbox topic that runs the re-encode job for one upload.
+PHOTO_UPLOADED = "catalog.photo_uploaded"
 
 LIVE = (ListingStatus.DRAFT.value, ListingStatus.ACTIVE.value, ListingStatus.PAUSED.value)
 
 
 # --- Photo keys --------------------------------------------------------------------------------
-# Uploads land under uploads/ (private, expired by a bucket lifecycle rule if never finished).
-# Re-encoded photos live under meals/, which is publicly readable.
+# Originals go to the private uploads bucket, keyed by meal so an upload id is bound to its
+# meal. Re-encoded photos go to the public media bucket and are named after the upload, so a
+# retried job overwrites its own output instead of leaving orphans.
 
 
-def _staging_key(meal_id: uuid.UUID, upload_id: uuid.UUID) -> str:
-    return f"uploads/{meal_id}/{upload_id}"
+def _upload_key(meal_id: uuid.UUID, upload_id: uuid.UUID) -> str:
+    return f"{meal_id}/{upload_id}"
 
 
 def _photo_key(meal_id: uuid.UUID, photo_id: uuid.UUID) -> str:
@@ -86,10 +109,16 @@ def _photos(storage: ObjectStorage, meal: Meal) -> list[PhotoOut]:
     return [
         PhotoOut(
             id=_photo_id(key),
-            url=storage.public_url(key),
-            thumb_url=storage.public_url(_thumb_key(key)),
+            url=storage.media.public_url(key),
+            thumb_url=storage.media.public_url(_thumb_key(key)),
         )
         for key in meal.photo_keys
+    ]
+
+
+def _pending_view(uploads: Sequence[MealPhotoUpload]) -> list[PendingPhotoOut]:
+    return [
+        PendingPhotoOut(id=u.id, status=PhotoUploadStatus(u.status), error=u.error) for u in uploads
     ]
 
 
@@ -103,7 +132,12 @@ def _listing_view(listing: Listing) -> ListingCookOut:
     )
 
 
-def _cook_view(storage: ObjectStorage, meal: Meal, listing: Listing | None) -> MealCookOut:
+def _cook_view(
+    storage: ObjectStorage,
+    meal: Meal,
+    listing: Listing | None,
+    uploads: Sequence[MealPhotoUpload],
+) -> MealCookOut:
     return MealCookOut(
         id=meal.id,
         name=meal.name,
@@ -114,6 +148,7 @@ def _cook_view(storage: ObjectStorage, meal: Meal, listing: Listing | None) -> M
         price=meal.price,
         status=MealStatus(meal.status),
         photos=_photos(storage, meal),
+        pending_photos=_pending_view(uploads),
         listing=_listing_view(listing) if listing else None,
         created_at=meal.created_at,
         updated_at=meal.updated_at,
@@ -126,9 +161,24 @@ async def _live_listing(db: AsyncSession, meal_id: uuid.UUID) -> Listing | None:
     )
 
 
+async def _uploads(db: AsyncSession, meal_ids: Sequence[uuid.UUID]) -> list[MealPhotoUpload]:
+    """Uploads not attached yet (pending or failed), oldest first."""
+    if not meal_ids:
+        return []
+    return list(
+        await db.scalars(
+            select(MealPhotoUpload)
+            .where(MealPhotoUpload.meal_id.in_(meal_ids))
+            .order_by(MealPhotoUpload.created_at, MealPhotoUpload.id)
+        )
+    )
+
+
 async def _meal_view(db: AsyncSession, storage: ObjectStorage, meal: Meal) -> MealCookOut:
     await db.flush()
-    return _cook_view(storage, meal, await _live_listing(db, meal.id))
+    return _cook_view(
+        storage, meal, await _live_listing(db, meal.id), await _uploads(db, [meal.id])
+    )
 
 
 # --- Meals (cook) ------------------------------------------------------------------------------
@@ -179,8 +229,11 @@ async def list_own_meals(
             select(Listing).where(Listing.cook_id == cook_id, Listing.status.in_(LIVE))
         )
     }
+    uploads: dict[uuid.UUID, list[MealPhotoUpload]] = {}
+    for upload in await _uploads(db, [m.id for m in meals]):
+        uploads.setdefault(upload.meal_id, []).append(upload)
     return CookMealsOut(
-        meals=[_cook_view(storage, m, listings.get(m.id)) for m in meals],
+        meals=[_cook_view(storage, m, listings.get(m.id), uploads.get(m.id, [])) for m in meals],
         active_listings=sum(1 for x in listings.values() if x.status == ListingStatus.ACTIVE),
     )
 
@@ -189,7 +242,7 @@ async def get_own_meal(
     db: AsyncSession, storage: ObjectStorage, cook_id: uuid.UUID, meal_id: uuid.UUID
 ) -> MealCookOut:
     meal = await _own_meal(db, cook_id, meal_id)
-    return _cook_view(storage, meal, await _live_listing(db, meal.id))
+    return await _meal_view(db, storage, meal)
 
 
 async def update_meal(
@@ -226,29 +279,52 @@ async def update_meal(
 # --- Photos ------------------------------------------------------------------------------------
 
 
+def _too_large() -> UnprocessableError:
+    return UnprocessableError(
+        f"Photos can be at most {MAX_UPLOAD_BYTES // (1024 * 1024)} MB", code="too_large"
+    )
+
+
+async def _check_photo_slot(db: AsyncSession, meal: Meal) -> None:
+    """Attached and pending photos both count towards MAX_PHOTOS; failed ones don't."""
+    pending = await db.scalar(
+        select(func.count())
+        .select_from(MealPhotoUpload)
+        .where(
+            MealPhotoUpload.meal_id == meal.id,
+            MealPhotoUpload.status == PhotoUploadStatus.PENDING.value,
+        )
+    )
+    if len(meal.photo_keys) + (pending or 0) >= MAX_PHOTOS:
+        raise ConflictError(f"A meal can have at most {MAX_PHOTOS} photos", code="too_many_photos")
+
+
 async def start_photo_upload(
     db: AsyncSession,
     storage: ObjectStorage,
     cook_id: uuid.UUID,
     meal_id: uuid.UUID,
     content_type: UploadContentType,
+    size_bytes: int,
 ) -> PhotoUploadOut:
-    """A presigned POST for one photo. Storage itself refuses files over the size limit or
-    with another content type; finish_photo_upload checks again before using the file."""
+    """A presigned PUT for one photo of exactly `size_bytes` bytes of `content_type`.
+    Storage refuses anything else; the re-encode job checks both again regardless."""
     meal = await _own_meal(db, cook_id, meal_id)
-    if len(meal.photo_keys) >= MAX_PHOTOS:
-        raise ConflictError(f"A meal can have at most {MAX_PHOTOS} photos", code="too_many_photos")
+    if size_bytes > MAX_UPLOAD_BYTES:
+        raise _too_large()
+    await _check_photo_slot(db, meal)
     upload_id = uuid.uuid4()
-    upload = storage.presign_upload(
-        _staging_key(meal.id, upload_id),
+    upload = storage.uploads.presign_upload(
+        _upload_key(meal.id, upload_id),
         content_type=content_type,
-        max_bytes=MAX_UPLOAD_BYTES,
+        size=size_bytes,
         expires_in=UPLOAD_URL_SECONDS,
     )
     return PhotoUploadOut(
         upload_id=upload_id,
         url=upload.url,
-        fields=upload.fields,
+        method="PUT",
+        headers=upload.headers,
         max_bytes=MAX_UPLOAD_BYTES,
         expires_in=UPLOAD_URL_SECONDS,
     )
@@ -261,33 +337,126 @@ async def finish_photo_upload(
     meal_id: uuid.UUID,
     upload_id: uuid.UUID,
 ) -> MealCookOut:
-    """Check the uploaded file, re-encode it without metadata, and add it to the meal."""
+    """Queue an uploaded original for re-encoding. It shows as a pending photo until the job
+    attaches it to the meal or refuses it."""
     meal = await _own_meal(db, cook_id, meal_id, lock=True)
-    if len(meal.photo_keys) >= MAX_PHOTOS:
-        raise ConflictError(f"A meal can have at most {MAX_PHOTOS} photos", code="too_many_photos")
-
-    staged = _staging_key(meal.id, upload_id)
-    size = await storage.size(staged)
-    if size is None:
+    existing = await db.get(MealPhotoUpload, upload_id)
+    if existing is not None and existing.meal_id == meal.id:
+        raise ConflictError("This upload was already submitted", code="upload_already_submitted")
+    await _check_photo_slot(db, meal)
+    # Looked up under this meal's prefix only, so another meal's upload id finds nothing.
+    if existing is not None or await storage.uploads.info(_upload_key(meal.id, upload_id)) is None:
         raise NotFoundError("No upload with that id for this meal", code="upload_not_found")
-    try:
-        if size > MAX_UPLOAD_BYTES:
-            raise UnprocessableError(
-                f"Photos can be at most {MAX_UPLOAD_BYTES // (1024 * 1024)} MB", code="too_large"
-            )
-        try:
-            encoded = await asyncio.to_thread(images.reencode, await storage.get(staged))
-        except images.InvalidImageError as exc:
-            raise UnprocessableError(str(exc), code="invalid_image") from exc
-    finally:
-        # The original, metadata and all, is never kept.
-        await storage.delete(staged)
 
-    key = _photo_key(meal.id, uuid.uuid4())
-    await storage.put(key, encoded.full, content_type=images.OUTPUT_CONTENT_TYPE)
-    await storage.put(_thumb_key(key), encoded.thumb, content_type=images.OUTPUT_CONTENT_TYPE)
-    meal.photo_keys = [*meal.photo_keys, key]
+    db.add(MealPhotoUpload(id=upload_id, meal_id=meal.id, status=PhotoUploadStatus.PENDING.value))
+    enqueue(db, PHOTO_UPLOADED, {"upload_id": str(upload_id)})
+    try:
+        await db.flush()
+    except IntegrityError as exc:  # the same upload submitted twice at once
+        raise ConflictError(
+            "This upload was already submitted", code="upload_already_submitted"
+        ) from exc
     return await _meal_view(db, storage, meal)
+
+
+class _Refused(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def _verified_reencode(storage: ObjectStorage, key: str) -> images.EncodedImage:
+    """Re-check an original from the untrusted uploads bucket, then re-encode it.
+
+    The presigned PUT should already have enforced the size and type, but nothing in the
+    uploads bucket is trusted: a provider that doesn't enforce the signed headers, or a client
+    that found another way in, must not get a file past these checks.
+    """
+    info = await storage.uploads.info(key)
+    if info is None:
+        raise _Refused("upload_not_found")  # expired, or dismissed
+    if info.size > MAX_UPLOAD_BYTES:
+        raise _Refused("too_large")
+    if info.content_type not in UPLOAD_TYPES:
+        raise _Refused("unsupported_type")
+    data = await storage.uploads.get(key)
+    if len(data) > MAX_UPLOAD_BYTES:  # replaced between the two requests
+        raise _Refused("too_large")
+    try:
+        # Decides the format by sniffing the bytes, not by the stored content type.
+        return await asyncio.to_thread(images.reencode, data)
+    except images.InvalidImageError as exc:
+        raise _Refused("invalid_image") from exc
+
+
+async def process_photo_upload(
+    sessionmaker: async_sessionmaker[AsyncSession], storage: ObjectStorage, upload_id: uuid.UUID
+) -> None:
+    """The re-encode job for one upload. Safe to run more than once.
+
+    The slow part (download, decode, re-encode, write the media objects) holds no locks. The
+    photo is attached only after its media objects exist, in one transaction with the upload
+    row's deletion, so a meal never references a missing object. The original is deleted as
+    soon as that commits, whatever the outcome; the bucket's expiry rule is only a backstop.
+    Storage outages raise, so the outbox retries the job and the photo stays pending.
+    """
+    async with sessionmaker() as db:
+        upload = await db.get(MealPhotoUpload, upload_id)
+        if upload is None or upload.status != PhotoUploadStatus.PENDING.value:
+            return  # dismissed by the cook, or already done
+        meal_id = upload.meal_id
+    original = _upload_key(meal_id, upload_id)
+
+    photo_key: str | None = None
+    refused: str | None = None
+    try:
+        encoded = await _verified_reencode(storage, original)
+    except _Refused as exc:
+        refused = exc.code
+    else:
+        photo_key = _photo_key(meal_id, upload_id)
+        await storage.media.put(photo_key, encoded.full, content_type=images.OUTPUT_CONTENT_TYPE)
+        await storage.media.put(
+            _thumb_key(photo_key), encoded.thumb, content_type=images.OUTPUT_CONTENT_TYPE
+        )
+
+    attached = False
+    async with sessionmaker() as db:
+        # The same lock order as the cook's requests: the meal, then its uploads.
+        meal = await db.scalar(
+            select(Meal)
+            .where(Meal.id == meal_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        upload = await db.scalar(
+            select(MealPhotoUpload)
+            .where(MealPhotoUpload.id == upload_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        still_pending = upload is not None and upload.status == PhotoUploadStatus.PENDING.value
+        if meal is not None and upload is not None and still_pending:
+            if photo_key is not None:
+                meal.photo_keys = [*meal.photo_keys, photo_key]
+                await db.delete(upload)
+                attached = True
+            else:
+                upload.status = PhotoUploadStatus.FAILED.value
+                upload.error = refused
+            await db.commit()
+
+    if photo_key is not None and not attached:
+        # Dismissed while it was being processed: nothing references these.
+        await storage.media.delete(photo_key)
+        await storage.media.delete(_thumb_key(photo_key))
+    await storage.uploads.delete(original)
+    log.info("photo upload %s: %s", upload_id, "attached" if attached else refused or "dismissed")
+
+
+@subscribe(PHOTO_UPLOADED)
+async def _on_photo_uploaded(payload: dict[str, Any]) -> None:
+    await process_photo_upload(get_sessionmaker(), get_storage(), uuid.UUID(payload["upload_id"]))
 
 
 async def delete_photo(
@@ -297,14 +466,30 @@ async def delete_photo(
     meal_id: uuid.UUID,
     photo_id: str,
 ) -> MealCookOut:
+    """Remove an attached photo, or dismiss a pending or failed upload."""
     meal = await _own_meal(db, cook_id, meal_id, lock=True)
     key = next((k for k in meal.photo_keys if _photo_id(k) == photo_id), None)
-    if key is None:
+    if key is not None:
+        meal.photo_keys = [k for k in meal.photo_keys if k != key]
+        view = await _meal_view(db, storage, meal)
+        await storage.media.delete(key)
+        await storage.media.delete(_thumb_key(key))
+        return view
+
+    try:
+        upload_id = uuid.UUID(photo_id)
+    except ValueError:
+        raise NotFoundError("No such photo") from None
+    upload = await db.scalar(
+        select(MealPhotoUpload)
+        .where(MealPhotoUpload.id == upload_id, MealPhotoUpload.meal_id == meal.id)
+        .with_for_update()
+    )
+    if upload is None:
         raise NotFoundError("No such photo")
-    meal.photo_keys = [k for k in meal.photo_keys if k != key]
+    await db.delete(upload)
     view = await _meal_view(db, storage, meal)
-    await storage.delete(key)
-    await storage.delete(_thumb_key(key))
+    await storage.uploads.delete(_upload_key(meal.id, upload_id))
     return view
 
 
@@ -321,6 +506,21 @@ async def _lock_and_count_active(db: AsyncSession, cook_id: uuid.UUID) -> int:
         .with_for_update()
     )
     return sum(1 for status in statuses if status == ListingStatus.ACTIVE.value)
+
+
+async def _check_no_pending_photos(db: AsyncSession, meal_id: uuid.UUID) -> None:
+    pending = await db.scalar(
+        select(MealPhotoUpload.id)
+        .where(
+            MealPhotoUpload.meal_id == meal_id,
+            MealPhotoUpload.status == PhotoUploadStatus.PENDING.value,
+        )
+        .limit(1)
+    )
+    if pending is not None:
+        raise ConflictError(
+            "A photo is still being processed. Try again in a moment.", code="photo_processing"
+        )
 
 
 def _check_cap(active: int) -> None:
@@ -359,6 +559,7 @@ async def create_listing(
         raise ConflictError("This meal already has a listing", code="listing_exists")
     listing = Listing(meal_id=meal.id, cook_id=cook_id, status=ListingStatus.DRAFT.value)
     if data.activate:
+        await _check_no_pending_photos(db, meal.id)
         _check_cap(active)
         _activate(listing)
     db.add(listing)
@@ -381,6 +582,7 @@ async def activate_listing(
     meal = await _own_meal(db, cook_id, listing.meal_id)
     if meal.status != MealStatus.ACTIVE.value:
         raise ConflictError("Archived meals can't be listed", code="meal_archived")
+    await _check_no_pending_photos(db, meal.id)
     _check_cap(active)
     _activate(listing)
     await db.flush()
@@ -446,7 +648,7 @@ def _card_fields(
         "allergens": [Allergen(a) for a in meal.allergens],
         "price": meal.price,
         "thumb_url": (
-            storage.public_url(_thumb_key(meal.photo_keys[0])) if meal.photo_keys else None
+            storage.media.public_url(_thumb_key(meal.photo_keys[0])) if meal.photo_keys else None
         ),
         "cook_name": cook_name,
     }

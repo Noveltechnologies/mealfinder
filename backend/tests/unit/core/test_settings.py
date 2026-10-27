@@ -27,7 +27,7 @@ def test_complete_production_settings_are_accepted() -> None:
         {"sms_provider": "console"},
         {"msg91_auth_key": ""},
         {"msg91_otp_template_id": ""},
-        {"s3_access_key": "minioadmin"},
+        {"s3_access_key": "mealfinder-dev"},
     ],
 )
 def test_production_refuses_dev_defaults(override: dict[str, str]) -> None:

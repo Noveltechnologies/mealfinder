@@ -5,10 +5,11 @@ x-backend-env: &backend-env
   MF_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@db:5432/mealfinder
   MF_JWT_SECRET: ${MF_JWT_SECRET:-local-compose-secret-not-for-production}
   MF_CORS_ORIGINS: '["http://localhost:3000"]'
-  # Containers reach storage as minio:9000; browsers reach it on the host port.
-  MF_S3_ENDPOINT_URL: http://minio:9000
-  MF_S3_PUBLIC_ENDPOINT_URL: http://localhost:${MF_S3_PORT:-9000}
-  MF_S3_PUBLIC_BASE_URL: http://localhost:${MF_S3_PORT:-9000}/mealfinder-media
+  # Containers reach storage as seaweedfs:8333; browsers reach it on the host port. The
+  # access keys default to the dev ones in infra/seaweedfs/s3.json.
+  MF_S3_ENDPOINT_URL: http://seaweedfs:8333
+  MF_S3_PUBLIC_ENDPOINT_URL: http://localhost:${MF_S3_PORT:-8333}
+  MF_S3_MEDIA_PUBLIC_BASE_URL: http://localhost:${MF_S3_PORT:-8333}/mealfinder-media
 
 services:
   db:
@@ -25,25 +26,30 @@ services:
       timeout: 3s
       retries: 30
 
-  # S3-compatible storage for meal photos. MinIO no longer publishes official images, so
-  # this is pgsty's community build of MinIO, pinned to a release.
-  minio:
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["${MF_S3_PORT:-9000}:9000", "${MF_S3_CONSOLE_PORT:-9001}:9001"]
-    volumes: [media:/data]
+  # S3-compatible storage for meal photos (production uses Cloudflare R2; see README.md).
+  # Pinned by tag and digest: the tag says which release, the digest makes it immutable.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+    ports: ["${MF_S3_PORT:-8333}:8333"]
+    volumes:
+      - seaweedfs:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 
-  # Applies database migrations, then creates the media bucket and its policies.
+  # Applies database migrations, then creates the buckets and applies their CORS, expiry and
+  # public-read settings.
   migrate:
     build: ../backend
     environment: *backend-env
     command: ["sh", "-c", "alembic upgrade head && python -m app.core.storage"]
     depends_on:
       db: { condition: service_healthy }
-      minio: { condition: service_started }
+      seaweedfs: { condition: service_started }
 
   api:
     build: ../backend
@@ -76,4 +82,4 @@ services:
 
 volumes:
   pgdata:
-  media:
+  seaweedfs:

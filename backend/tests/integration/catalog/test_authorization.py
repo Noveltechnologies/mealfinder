@@ -102,7 +102,11 @@ async def test_another_cooks_meal_or_listing_is_not_found(
         ("GET", f"/meals/{meal_id}", None),
         ("PATCH", f"/meals/{meal_id}", {"name": "Hijacked"}),
         ("PATCH", f"/meals/{meal_id}", {"status": "archived"}),
-        ("POST", f"/meals/{meal_id}/photos/uploads", {"content_type": "image/png"}),
+        (
+            "POST",
+            f"/meals/{meal_id}/photos/uploads",
+            {"content_type": "image/png", "size_bytes": 100},
+        ),
         ("POST", f"/meals/{meal_id}/photos", {"upload_id": MEAL_ID_PLACEHOLDER}),
         ("POST", "/listings", {"meal_id": meal_id}),
         ("POST", f"/listings/{listing_id}/activate", None),

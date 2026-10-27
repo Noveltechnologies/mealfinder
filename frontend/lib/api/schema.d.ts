@@ -206,7 +206,8 @@ export interface paths {
         /**
          * Create Listing
          * @description List a meal, as a draft or (with `activate`) active at once. A meal has one listing
-         *     at a time, and a cook at most five active ones (409 `active_listing_limit`).
+         *     at a time, and a cook at most five active ones (409 `active_listing_limit`). A meal with
+         *     a photo still processing can't be activated (409 `photo_processing`).
          */
         post: operations["catalog_create_listing"];
         delete?: never;
@@ -319,7 +320,9 @@ export interface paths {
         put?: never;
         /**
          * Add Photo
-         * @description Step 2: check the uploaded file, strip its metadata, make a thumbnail, attach it.
+         * @description Step 2: queue the uploaded file for processing. It appears in `pending_photos` until a
+         *     background job has checked it, stripped its metadata and made a thumbnail, then moves to
+         *     `photos`; or stays in `pending_photos` as `failed`, with the reason.
          */
         post: operations["catalog_add_photo"];
         delete?: never;
@@ -339,8 +342,8 @@ export interface paths {
         put?: never;
         /**
          * Start Photo Upload
-         * @description Step 1 of adding a photo: a presigned POST to upload one JPEG, PNG or WebP (5 MB max)
-         *     straight to storage. Then call `POST .../photos` with the `upload_id`.
+         * @description Step 1 of adding a photo: a presigned PUT that accepts exactly this one JPEG, PNG or
+         *     WebP file (5 MB max), straight to storage. Then call `POST .../photos` with `upload_id`.
          */
         post: operations["catalog_start_photo_upload"];
         delete?: never;
@@ -359,7 +362,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Photo */
+        /**
+         * Delete Photo
+         * @description Remove a photo, or dismiss a pending or failed one (its id is the upload id).
+         */
         delete: operations["catalog_delete_photo"];
         options?: never;
         head?: never;
@@ -743,6 +749,8 @@ export interface components {
             listing: components["schemas"]["ListingCookOut"] | null;
             /** Name */
             name: string;
+            /** Pending Photos */
+            pending_photos: components["schemas"]["PendingPhotoOut"][];
             /** Photos */
             photos: components["schemas"]["PhotoOut"][];
             /** Price */
@@ -848,6 +856,20 @@ export interface components {
             /** Phone */
             phone: string;
         };
+        /**
+         * PendingPhotoOut
+         * @description An uploaded photo that isn't on the meal yet: being processed, or refused.
+         */
+        PendingPhotoOut: {
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["PhotoUploadStatus"];
+        };
         /** PhotoOut */
         PhotoOut: {
             /** Id */
@@ -867,17 +889,22 @@ export interface components {
         };
         /**
          * PhotoUploadOut
-         * @description POST `fields` and then the file (as the last field, named `file`) to `url`.
+         * @description Send the raw file as the body of a `method` request to `url`, with `headers`.
          */
         PhotoUploadOut: {
             /** Expires In */
             expires_in: number;
-            /** Fields */
-            fields: {
+            /** Headers */
+            headers: {
                 [key: string]: string;
             };
             /** Max Bytes */
             max_bytes: number;
+            /**
+             * Method
+             * @constant
+             */
+            method: "PUT";
             /**
              * Upload Id
              * Format: uuid
@@ -893,7 +920,14 @@ export interface components {
              * @enum {string}
              */
             content_type: "image/jpeg" | "image/png" | "image/webp";
+            /** Size Bytes */
+            size_bytes: number;
         };
+        /**
+         * PhotoUploadStatus
+         * @enum {string}
+         */
+        PhotoUploadStatus: "pending" | "failed";
         /** PublicPhoto */
         PublicPhoto: {
             /** Thumb Url */
@@ -1496,7 +1530,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

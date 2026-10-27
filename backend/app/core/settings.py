@@ -5,7 +5,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-secret-never-use-outside-local"  # noqa: S105  refused outside local/test
-DEV_S3_ACCESS_KEY = "minioadmin"  # MinIO's default root user
+DEV_S3_ACCESS_KEY = "mealfinder-dev"  # infra/seaweedfs/s3.json; refused outside local/test
 
 
 class Settings(BaseSettings):
@@ -37,15 +37,21 @@ class Settings(BaseSettings):
     msg91_otp_template_id: str = ""
     msg91_base_url: str = "https://control.msg91.com"
 
-    # S3-compatible object storage (MinIO locally). The API reaches it at s3_endpoint_url;
-    # browsers upload to s3_public_endpoint_url and load images from s3_public_base_url.
-    s3_endpoint_url: str = "http://localhost:9000"
-    s3_public_endpoint_url: str = "http://localhost:9000"
-    s3_public_base_url: str = "http://localhost:9000/mealfinder-media"
-    s3_bucket: str = "mealfinder-media"
-    s3_region: str = "us-east-1"
+    # S3-compatible object storage: SeaweedFS locally, Cloudflare R2 in production (see
+    # infra/README.md). The API reaches it at s3_endpoint_url; browsers upload to presigned
+    # URLs on s3_public_endpoint_url and load photos from s3_media_public_base_url.
+    s3_endpoint_url: str = "http://localhost:8333"
+    s3_public_endpoint_url: str = "http://localhost:8333"
+    s3_region: str = "us-east-1"  # "auto" on R2
     s3_access_key: str = DEV_S3_ACCESS_KEY
-    s3_secret_key: str = "minioadmin"  # noqa: S105  refused outside local/test with the key
+    s3_secret_key: str = "mealfinder-dev-secret"  # noqa: S105  refused outside local/test with the key
+    # Private, untrusted originals; and the public, re-encoded photos.
+    s3_uploads_bucket: str = "mealfinder-uploads"
+    s3_media_bucket: str = "mealfinder-media"
+    s3_media_public_base_url: str = "http://localhost:8333/mealfinder-media"
+    # Create the buckets and set media's public-read policy ourselves. Off on R2, where both
+    # are configured in the dashboard.
+    s3_manage_buckets: bool = True
 
     cors_origins: list[str] = ["http://localhost:3000"]
     log_level: str = "INFO"

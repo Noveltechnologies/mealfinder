@@ -1,9 +1,17 @@
-"""S3-compatible object storage (MinIO locally, any S3 API in production).
+"""S3-compatible object storage: SeaweedFS locally and in CI, Cloudflare R2 (or any S3 API) in
+production. Nothing outside this file knows which provider it is talking to.
 
-Browsers never send files through the API. They upload straight to storage with a presigned
-POST, whose policy makes storage itself refuse the wrong size or content type. The API then
-reads the object back to check and re-encode it. Rows store object *keys*, never URLs; URLs
-are built from keys when a response is rendered, so the bucket or CDN can move freely.
+Two buckets with different trust:
+
+- `uploads` is private and untrusted. Browsers PUT originals into it with a presigned URL
+  whose signature covers the content type and exact length, so storage refuses anything
+  else. The API still re-checks both before decoding a byte. Objects expire after a day.
+- `media` holds only files the API wrote itself (re-encoded photos) and is publicly readable.
+
+Browsers never send files through the API, and secret keys never leave the backend: the
+browser gets a short-lived signed URL and public media URLs, nothing else. Rows store object
+*keys*, never URLs; URLs are built from keys when a response is rendered, so a bucket or CDN
+can move freely.
 """
 
 import asyncio
@@ -26,28 +34,39 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Uploads that were never finished are deleted after this many days.
-STAGING_PREFIX = "uploads/"
-STAGING_DAYS = 1
-# Re-encoded photos: the only part of the bucket anyone may read without credentials.
-PUBLIC_PREFIX = "meals/"
+# Originals that were never processed are deleted by a lifecycle rule after this many days.
+# Processing deletes them straight away; this is the backstop.
+UPLOAD_EXPIRY_DAYS = 1
 
 
 @dataclass(frozen=True)
 class PresignedUpload:
-    """Where and how a browser uploads one file: POST `fields` plus the file to `url`."""
+    """How a browser uploads one file: `method` the raw file to `url` with `headers`."""
 
     url: str
-    fields: dict[str, str]
+    method: str
+    headers: dict[str, str]
 
 
-class ObjectStorage(Protocol):
+@dataclass(frozen=True)
+class ObjectInfo:
+    size: int
+    content_type: str
+
+
+class Bucket(Protocol):
     def presign_upload(
-        self, key: str, *, content_type: str, max_bytes: int, expires_in: int
-    ) -> PresignedUpload: ...
+        self, key: str, *, content_type: str, size: int, expires_in: int
+    ) -> PresignedUpload:
+        """A URL that accepts one PUT of exactly `size` bytes of `content_type`."""
+        ...
 
-    async def size(self, key: str) -> int | None:
-        """The object's size in bytes, or None if there is no such object."""
+    def presign_download(self, key: str, *, expires_in: int) -> str:
+        """A short-lived URL for reading a private object."""
+        ...
+
+    async def info(self, key: str) -> ObjectInfo | None:
+        """The object's size and stored content type, or None if there is no such object."""
         ...
 
     async def get(self, key: str) -> bytes: ...
@@ -56,119 +75,203 @@ class ObjectStorage(Protocol):
 
     async def delete(self, key: str) -> None: ...
 
-    def public_url(self, key: str) -> str: ...
+    def public_url(self, key: str) -> str:
+        """The object's permanent public URL. Only the media bucket has one."""
+        ...
 
 
-class S3Storage:
-    def __init__(self, settings: Settings) -> None:
-        def client(endpoint: str) -> "S3Client":
-            return boto3.client(
-                "s3",
-                endpoint_url=endpoint,
-                region_name=settings.s3_region,
-                aws_access_key_id=settings.s3_access_key,
-                aws_secret_access_key=settings.s3_secret_key,
-                config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-            )
+class ObjectStorage(Protocol):
+    @property
+    def uploads(self) -> Bucket: ...
 
-        self._client = client(settings.s3_endpoint_url)
-        # Presigning is offline, so a client configured with the browser-facing endpoint can
-        # sign URLs the browser can reach even when the API reaches storage by another name.
-        self._presigner = client(settings.s3_public_endpoint_url)
-        self._bucket = settings.s3_bucket
-        self._public_base = settings.s3_public_base_url.rstrip("/")
+    @property
+    def media(self) -> Bucket: ...
+
+
+def _client(settings: Settings, endpoint: str) -> "S3Client":
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        region_name=settings.s3_region,
+        aws_access_key_id=settings.s3_access_key,
+        aws_secret_access_key=settings.s3_secret_key,
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+    )
+
+
+class S3Bucket:
+    def __init__(
+        self,
+        client: "S3Client",
+        presigner: "S3Client",
+        name: str,
+        public_base_url: str | None = None,
+    ) -> None:
+        self._client = client
+        self._presigner = presigner
+        self.name = name
+        self._public_base = public_base_url.rstrip("/") if public_base_url else None
 
     def presign_upload(
-        self, key: str, *, content_type: str, max_bytes: int, expires_in: int
+        self, key: str, *, content_type: str, size: int, expires_in: int
     ) -> PresignedUpload:
-        post = self._presigner.generate_presigned_post(
-            Bucket=self._bucket,
-            Key=key,
-            Fields={"Content-Type": content_type},
-            Conditions=[{"Content-Type": content_type}, ["content-length-range", 1, max_bytes]],
+        # Both become signed headers: a PUT with another type or length fails the signature.
+        url = self._presigner.generate_presigned_url(
+            "put_object",
+            Params={
+                "Bucket": self.name,
+                "Key": key,
+                "ContentType": content_type,
+                "ContentLength": size,
+            },
             ExpiresIn=expires_in,
         )
-        return PresignedUpload(url=post["url"], fields=dict(post["fields"]))
+        # Browsers set Content-Length from the body themselves and refuse to have it set.
+        return PresignedUpload(url=url, method="PUT", headers={"Content-Type": content_type})
 
-    async def size(self, key: str) -> int | None:
+    def presign_download(self, key: str, *, expires_in: int) -> str:
+        return self._presigner.generate_presigned_url(
+            "get_object", Params={"Bucket": self.name, "Key": key}, ExpiresIn=expires_in
+        )
+
+    async def info(self, key: str) -> ObjectInfo | None:
         try:
-            head = await asyncio.to_thread(self._client.head_object, Bucket=self._bucket, Key=key)
+            head = await asyncio.to_thread(self._client.head_object, Bucket=self.name, Key=key)
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
                 return None
             raise
-        return head["ContentLength"]
+        return ObjectInfo(size=head["ContentLength"], content_type=head.get("ContentType", ""))
 
     async def get(self, key: str) -> bytes:
-        response = await asyncio.to_thread(self._client.get_object, Bucket=self._bucket, Key=key)
+        response = await asyncio.to_thread(self._client.get_object, Bucket=self.name, Key=key)
         return await asyncio.to_thread(response["Body"].read)
 
     async def put(self, key: str, data: bytes, *, content_type: str) -> None:
         await asyncio.to_thread(
             self._client.put_object,
-            Bucket=self._bucket,
+            Bucket=self.name,
             Key=key,
             Body=data,
             ContentType=content_type,
         )
 
     async def delete(self, key: str) -> None:
-        await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+        await asyncio.to_thread(self._client.delete_object, Bucket=self.name, Key=key)
 
     def public_url(self, key: str) -> str:
+        if self._public_base is None:
+            raise RuntimeError(f"bucket {self.name} is private; use presign_download")
         return f"{self._public_base}/{key}"
 
 
-def prepare_bucket(settings: Settings, *, wait_seconds: int = 60) -> None:
-    """Create the media bucket if needed and (re)apply its access policy and lifecycle.
+class S3Storage:
+    def __init__(self, settings: Settings) -> None:
+        self.client = _client(settings, settings.s3_endpoint_url)
+        # Presigning is offline, so a client configured with the browser-facing endpoint can
+        # sign URLs the browser can reach even when the API reaches storage by another name.
+        presigner = _client(settings, settings.s3_public_endpoint_url)
+        self._uploads = S3Bucket(self.client, presigner, settings.s3_uploads_bucket)
+        self._media = S3Bucket(
+            self.client, presigner, settings.s3_media_bucket, settings.s3_media_public_base_url
+        )
 
-    Idempotent; run on every deploy, next to the database migrations. Waits for storage to
-    come up, since in docker-compose it may still be starting.
-    """
-    client = S3Storage(settings)._client
-    bucket = settings.s3_bucket
-    deadline = time.monotonic() + wait_seconds
+    @property
+    def uploads(self) -> S3Bucket:
+        return self._uploads
+
+    @property
+    def media(self) -> S3Bucket:
+        return self._media
+
+
+def _wait_for_bucket(client: "S3Client", bucket: str, *, create: bool, deadline: float) -> None:
     while True:
         try:
             client.head_bucket(Bucket=bucket)
-            break
+            return
         except ClientError as exc:
+            starting = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0) >= 500
+            if starting and time.monotonic() < deadline:
+                time.sleep(1)  # up, but its metadata store isn't yet
+                continue
             if exc.response.get("Error", {}).get("Code") not in ("404", "NoSuchBucket"):
                 raise
+            if not create:
+                raise RuntimeError(f"bucket {bucket} does not exist; create it first") from exc
             client.create_bucket(Bucket=bucket)
             log.info("created bucket %s", bucket)
-            break
+            return
         except EndpointConnectionError:
             if time.monotonic() > deadline:
                 raise
             time.sleep(1)
 
-    public_read = {
-        "Version": "2012-10-17",
-        "Statement": [
-            {
-                "Effect": "Allow",
-                "Principal": {"AWS": ["*"]},
-                "Action": ["s3:GetObject"],
-                "Resource": [f"arn:aws:s3:::{bucket}/{PUBLIC_PREFIX}*"],
-            }
-        ],
-    }
-    client.put_bucket_policy(Bucket=bucket, Policy=json.dumps(public_read))
-    client.put_bucket_lifecycle_configuration(
-        Bucket=bucket,
-        LifecycleConfiguration={
-            "Rules": [
+
+def prepare_storage(settings: Settings, *, wait_seconds: int = 60) -> None:
+    """Make the buckets ready: CORS and expiry on uploads and, where we manage the buckets,
+    creating them and making media publicly readable.
+
+    Idempotent; run on every deploy, next to the database migrations. Waits for storage to
+    come up, since in docker-compose it may still be starting.
+
+    With MF_S3_MANAGE_BUCKETS off (Cloudflare R2), the buckets and the media bucket's public
+    access are set up once in the provider's dashboard: R2 has no bucket policies, and a
+    bucket-scoped API token can't create buckets.
+    """
+    client = S3Storage(settings).client
+    uploads, media = settings.s3_uploads_bucket, settings.s3_media_bucket
+    manage = settings.s3_manage_buckets
+    deadline = time.monotonic() + wait_seconds
+    for bucket in (uploads, media):
+        _wait_for_bucket(client, bucket, create=manage, deadline=deadline)
+
+    # Browsers PUT straight into the uploads bucket, so it needs CORS for our origins.
+    client.put_bucket_cors(
+        Bucket=uploads,
+        CORSConfiguration={
+            "CORSRules": [
                 {
-                    "ID": "expire-unfinished-uploads",
-                    "Status": "Enabled",
-                    "Filter": {"Prefix": STAGING_PREFIX},
-                    "Expiration": {"Days": STAGING_DAYS},
+                    "AllowedOrigins": settings.cors_origins,
+                    "AllowedMethods": ["PUT"],
+                    "AllowedHeaders": ["content-type"],
+                    "MaxAgeSeconds": 3600,
                 }
             ]
         },
     )
-    log.info("bucket %s ready: %s public, %s expires", bucket, PUBLIC_PREFIX, STAGING_PREFIX)
+    client.put_bucket_lifecycle_configuration(
+        Bucket=uploads,
+        LifecycleConfiguration={
+            "Rules": [
+                {
+                    "ID": "expire-unprocessed-uploads",
+                    "Status": "Enabled",
+                    "Filter": {"Prefix": ""},
+                    "Expiration": {"Days": UPLOAD_EXPIRY_DAYS},
+                }
+            ]
+        },
+    )
+    if manage:
+        public_read = {
+            "Version": "2012-10-17",
+            "Statement": [
+                {
+                    "Effect": "Allow",
+                    "Principal": {"AWS": ["*"]},
+                    "Action": ["s3:GetObject"],
+                    "Resource": [f"arn:aws:s3:::{media}/*"],
+                }
+            ],
+        }
+        client.put_bucket_policy(Bucket=media, Policy=json.dumps(public_read))
+    log.info(
+        "storage ready: %s private, expires after %sd; %s public",
+        uploads,
+        UPLOAD_EXPIRY_DAYS,
+        media,
+    )
 
 
 @lru_cache
@@ -185,4 +288,4 @@ StorageDep = Annotated[ObjectStorage, Depends(get_storage)]
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    prepare_bucket(get_settings())
+    prepare_storage(get_settings())

@@ -52,15 +52,14 @@ jobs:
     env:
       MF_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@localhost:5432/mealfinder
       MF_TEST_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@localhost:5432/mealfinder_test
-      MF_TEST_S3_ENDPOINT_URL: http://localhost:9000
+      MF_TEST_S3_ENDPOINT_URL: http://localhost:8333
     steps:
       - uses: actions/checkout@v4
-      # Not a service container: MinIO needs a `server` command, which services can't pass.
-      - name: Start MinIO
+      # Not a service container: SeaweedFS needs a command and a config file, which services
+      # can't pass. Same image (tag and digest) and config as infra/docker-compose.yml.
+      - name: Start SeaweedFS
         run: |
-          docker run --detach --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
-            pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+          docker run --detach --name seaweedfs -p 8333:8333             -v "$GITHUB_WORKSPACE/infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro"             chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d             server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"

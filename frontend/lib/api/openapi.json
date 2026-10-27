@@ -673,6 +673,13 @@
             "title": "Name",
             "type": "string"
           },
+          "pending_photos": {
+            "items": {
+              "$ref": "#/components/schemas/PendingPhotoOut"
+            },
+            "title": "Pending Photos",
+            "type": "array"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoOut"
@@ -703,6 +710,7 @@
           "price",
           "status",
           "photos",
+          "pending_photos",
           "listing",
           "created_at",
           "updated_at"
@@ -1032,6 +1040,37 @@
         "title": "OtpVerify",
         "type": "object"
       },
+      "PendingPhotoOut": {
+        "description": "An uploaded photo that isn't on the meal yet: being processed, or refused.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PhotoUploadStatus"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "error"
+        ],
+        "title": "PendingPhotoOut",
+        "type": "object"
+      },
       "PhotoOut": {
         "properties": {
           "id": {
@@ -1070,22 +1109,27 @@
         "type": "object"
       },
       "PhotoUploadOut": {
-        "description": "POST `fields` and then the file (as the last field, named `file`) to `url`.",
+        "description": "Send the raw file as the body of a `method` request to `url`, with `headers`.",
         "properties": {
           "expires_in": {
             "title": "Expires In",
             "type": "integer"
           },
-          "fields": {
+          "headers": {
             "additionalProperties": {
               "type": "string"
             },
-            "title": "Fields",
+            "title": "Headers",
             "type": "object"
           },
           "max_bytes": {
             "title": "Max Bytes",
             "type": "integer"
+          },
+          "method": {
+            "const": "PUT",
+            "title": "Method",
+            "type": "string"
           },
           "upload_id": {
             "format": "uuid",
@@ -1100,7 +1144,8 @@
         "required": [
           "upload_id",
           "url",
-          "fields",
+          "method",
+          "headers",
           "max_bytes",
           "expires_in"
         ],
@@ -1117,13 +1162,27 @@
             ],
             "title": "Content Type",
             "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
           }
         },
         "required": [
-          "content_type"
+          "content_type",
+          "size_bytes"
         ],
         "title": "PhotoUploadRequest",
         "type": "object"
+      },
+      "PhotoUploadStatus": {
+        "enum": [
+          "pending",
+          "failed"
+        ],
+        "title": "PhotoUploadStatus",
+        "type": "string"
       },
       "PublicPhoto": {
         "properties": {
@@ -1682,7 +1741,7 @@
     },
     "/api/v1/catalog/listings": {
       "post": {
-        "description": "List a meal, as a draft or (with `activate`) active at once. A meal has one listing\nat a time, and a cook at most five active ones (409 `active_listing_limit`).",
+        "description": "List a meal, as a draft or (with `activate`) active at once. A meal has one listing\nat a time, and a cook at most five active ones (409 `active_listing_limit`). A meal with\na photo still processing can't be activated (409 `photo_processing`).",
         "operationId": "catalog_create_listing",
         "requestBody": {
           "content": {
@@ -2049,7 +2108,7 @@
     },
     "/api/v1/catalog/meals/{meal_id}/photos": {
       "post": {
-        "description": "Step 2: check the uploaded file, strip its metadata, make a thumbnail, attach it.",
+        "description": "Step 2: queue the uploaded file for processing. It appears in `pending_photos` until a\nbackground job has checked it, stripped its metadata and made a thumbnail, then moves to\n`photos`; or stays in `pending_photos` as `failed`, with the reason.",
         "operationId": "catalog_add_photo",
         "parameters": [
           {
@@ -2074,7 +2133,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2108,7 +2167,7 @@
     },
     "/api/v1/catalog/meals/{meal_id}/photos/uploads": {
       "post": {
-        "description": "Step 1 of adding a photo: a presigned POST to upload one JPEG, PNG or WebP (5 MB max)\nstraight to storage. Then call `POST .../photos` with the `upload_id`.",
+        "description": "Step 1 of adding a photo: a presigned PUT that accepts exactly this one JPEG, PNG or\nWebP file (5 MB max), straight to storage. Then call `POST .../photos` with `upload_id`.",
         "operationId": "catalog_start_photo_upload",
         "parameters": [
           {
@@ -2167,6 +2226,7 @@
     },
     "/api/v1/catalog/meals/{meal_id}/photos/{photo_id}": {
       "delete": {
+        "description": "Remove a photo, or dismiss a pending or failed one (its id is the upload id).",
         "operationId": "catalog_delete_photo",
         "parameters": [
           {

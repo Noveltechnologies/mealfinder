@@ -77,12 +77,14 @@ async def start_photo_upload(
     db: SessionDep,
     storage: StorageDep,
 ) -> PhotoUploadOut:
-    """Step 1 of adding a photo: a presigned POST to upload one JPEG, PNG or WebP (5 MB max)
-    straight to storage. Then call `POST .../photos` with the `upload_id`."""
-    return await service.start_photo_upload(db, storage, cook.cook_id, meal_id, body.content_type)
+    """Step 1 of adding a photo: a presigned PUT that accepts exactly this one JPEG, PNG or
+    WebP file (5 MB max), straight to storage. Then call `POST .../photos` with `upload_id`."""
+    return await service.start_photo_upload(
+        db, storage, cook.cook_id, meal_id, body.content_type, body.size_bytes
+    )
 
 
-@router.post("/meals/{meal_id}/photos")
+@router.post("/meals/{meal_id}/photos", status_code=status.HTTP_202_ACCEPTED)
 async def add_photo(
     meal_id: uuid.UUID,
     body: PhotoUploadDone,
@@ -90,7 +92,9 @@ async def add_photo(
     db: SessionDep,
     storage: StorageDep,
 ) -> MealCookOut:
-    """Step 2: check the uploaded file, strip its metadata, make a thumbnail, attach it."""
+    """Step 2: queue the uploaded file for processing. It appears in `pending_photos` until a
+    background job has checked it, stripped its metadata and made a thumbnail, then moves to
+    `photos`; or stays in `pending_photos` as `failed`, with the reason."""
     return await service.finish_photo_upload(db, storage, cook.cook_id, meal_id, body.upload_id)
 
 
@@ -102,6 +106,7 @@ async def delete_photo(
     db: SessionDep,
     storage: StorageDep,
 ) -> MealCookOut:
+    """Remove a photo, or dismiss a pending or failed one (its id is the upload id)."""
     return await service.delete_photo(db, storage, cook.cook_id, meal_id, photo_id)
 
 
@@ -113,7 +118,8 @@ async def create_listing(
     body: ListingCreate, cook: RequireApprovedCook, db: SessionDep
 ) -> ListingCookOut:
     """List a meal, as a draft or (with `activate`) active at once. A meal has one listing
-    at a time, and a cook at most five active ones (409 `active_listing_limit`)."""
+    at a time, and a cook at most five active ones (409 `active_listing_limit`). A meal with
+    a photo still processing can't be activated (409 `photo_processing`)."""
     return await service.create_listing(db, cook.cook_id, body)
 
 

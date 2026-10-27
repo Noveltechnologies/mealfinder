@@ -1,13 +1,14 @@
 """What customers see: active listings of active meals by approved cooks, and nothing else."""
 
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.auth import Role
 from tests.fakes import MemoryStorage
-from tests.images import make_image
 from tests.integration.catalog.helpers import (
     CATALOG,
     MEALS,
+    add_photo,
     approved_cook,
     create_listing,
     create_meal,
@@ -77,21 +78,14 @@ async def test_meals_of_cooks_who_are_no_longer_approved_disappear(
 
 
 async def test_public_meals_show_the_cook_name_and_nothing_else_about_the_cook(
-    client: AsyncClient, sign_in: SignIn, storage: MemoryStorage
+    client: AsyncClient,
+    sign_in: SignIn,
+    storage: MemoryStorage,
+    sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     cook, cook_id = await approved_cook(client, sign_in, "+919800000001", "Lakshmi's Kitchen")
     meal_id, listing_id = await listed_meal(client, cook)
-    started = (
-        await client.post(
-            f"{CATALOG}/meals/{meal_id}/photos/uploads",
-            json={"content_type": "image/jpeg"},
-            headers=cook,
-        )
-    ).json()
-    storage.upload(started["fields"]["key"], make_image())
-    await client.post(
-        f"{CATALOG}/meals/{meal_id}/photos", json={"upload_id": started["upload_id"]}, headers=cook
-    )
+    await add_photo(client, storage, sessionmaker, cook, meal_id)
 
     [card] = (await client.get(MEALS)).json()["items"]
     assert set(card) == CARD_FIELDS

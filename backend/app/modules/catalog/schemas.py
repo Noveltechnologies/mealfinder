@@ -19,6 +19,7 @@ from app.modules.catalog.models import Cuisine as Cuisine
 from app.modules.catalog.models import Diet as Diet
 from app.modules.catalog.models import ListingStatus as ListingStatus
 from app.modules.catalog.models import MealStatus as MealStatus
+from app.modules.catalog.models import PhotoUploadStatus as PhotoUploadStatus
 
 MealName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
@@ -57,6 +58,15 @@ class PhotoOut(BaseModel):
     thumb_url: str
 
 
+class PendingPhotoOut(BaseModel):
+    """An uploaded photo that isn't on the meal yet: being processed, or refused."""
+
+    id: uuid.UUID
+    status: PhotoUploadStatus
+    # For `failed`: too_large, unsupported_type, invalid_image or upload_not_found.
+    error: str | None
+
+
 class ListingCookOut(BaseModel):
     id: uuid.UUID
     meal_id: uuid.UUID
@@ -75,6 +85,8 @@ class MealCookOut(BaseModel):
     price: Decimal
     status: MealStatus
     photos: list[PhotoOut]
+    # Uploads not attached yet. While any is pending, the meal's listing can't be activated.
+    pending_photos: list[PendingPhotoOut]
     # The meal's current (not retired) listing, if any.
     listing: ListingCookOut | None
     created_at: datetime
@@ -95,14 +107,17 @@ class ListingCreate(BaseModel):
 
 class PhotoUploadRequest(BaseModel):
     content_type: UploadContentType
+    # The file's exact size. The upload URL accepts only this many bytes.
+    size_bytes: Annotated[int, Field(gt=0)]
 
 
 class PhotoUploadOut(BaseModel):
-    """POST `fields` and then the file (as the last field, named `file`) to `url`."""
+    """Send the raw file as the body of a `method` request to `url`, with `headers`."""
 
     upload_id: uuid.UUID
     url: str
-    fields: dict[str, str]
+    method: Literal["PUT"]
+    headers: dict[str, str]
     max_bytes: int
     expires_in: int
 

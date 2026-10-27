@@ -15,6 +15,20 @@ import { MealForm, type MealFields } from "../meal-form";
 type Meal = components["schemas"]["MealCookOut"];
 
 const MAX_PHOTOS = 5;
+const MAX_BYTES = 5 * 1024 * 1024;
+const POLL_MS = 1500;
+
+function failureMessage(error: string | null): string {
+  switch (error) {
+    case "too_large":
+      return "That photo was over 5 MB.";
+    case "unsupported_type":
+    case "invalid_image":
+      return "That file isn't a readable JPEG, PNG or WebP photo.";
+    default:
+      return "That photo couldn't be added. Try uploading it again.";
+  }
+}
 
 export default function EditMealPage() {
   const { id } = useParams<{ id: string }>();
@@ -80,23 +94,33 @@ function Photos({ meal, onChange }: { meal: Meal; onChange: (meal: Meal) => void
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = { path: { meal_id: meal.id } };
+  const processing = meal.pending_photos.filter((p) => p.status === "pending").length;
+
+  // Photos are re-encoded in the background; check back until none is still processing.
+  useEffect(() => {
+    if (processing === 0) return;
+    const timer = setTimeout(() => {
+      void api
+        .GET("/api/v1/catalog/meals/{meal_id}", { params: { path: { meal_id: meal.id } } })
+        .then(({ data }) => data && onChange(data));
+    }, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [meal, processing, onChange]);
 
   async function upload(file: File): Promise<string | null> {
     if (!isPhotoType(file.type)) return "Choose a JPEG, PNG or WebP photo.";
+    if (file.size > MAX_BYTES) return `Photos can be at most ${MAX_BYTES / (1024 * 1024)} MB.`;
 
     const started = await api.POST("/api/v1/catalog/meals/{meal_id}/photos/uploads", {
       params,
-      body: { content_type: file.type },
+      body: { content_type: file.type, size_bytes: file.size },
     });
     if (started.error) return problemDetail(started.error, "Could not start the upload");
-    const { url, fields, upload_id, max_bytes } = started.data;
-    if (file.size > max_bytes) return `Photos can be at most ${max_bytes / (1024 * 1024)} MB.`;
+    const { url, method, headers, upload_id } = started.data;
 
-    // Straight to storage: the file never passes through our API.
-    const form = new FormData();
-    for (const [name, value] of Object.entries(fields)) form.append(name, value);
-    form.append("file", file);
-    const stored = await fetch(url, { method: "POST", body: form });
+    // Straight to storage: the file never passes through our API. The URL is signed for
+    // exactly this file's type and size.
+    const stored = await fetch(url, { method, headers, body: file });
     if (!stored.ok) return "The upload was refused. Check the file is a photo under 5 MB.";
 
     const done = await api.POST("/api/v1/catalog/meals/{meal_id}/photos", {
@@ -152,7 +176,29 @@ function Photos({ meal, onChange }: { meal: Meal; onChange: (meal: Meal) => void
           ))}
         </ul>
       )}
-      {meal.photos.length < MAX_PHOTOS && (
+      {meal.pending_photos.length > 0 && (
+        <ul className="space-y-2" aria-label="Photos in progress">
+          {meal.pending_photos.map((pending) => (
+            <li key={pending.id} className="flex items-center gap-3 text-sm">
+              {pending.status === "pending" ? (
+                <span role="status">Processing photo…</span>
+              ) : (
+                <>
+                  <span className={errorClass}>{failureMessage(pending.error)}</span>
+                  <button
+                    className={secondaryButtonClass}
+                    disabled={busy}
+                    onClick={() => void remove(pending.id)}
+                  >
+                    Dismiss
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {meal.photos.length + processing < MAX_PHOTOS && (
         <label className={`${secondaryButtonClass} inline-block cursor-pointer`}>
           {busy ? "Uploading…" : "Add photo"}
           <input

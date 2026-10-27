@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "mealfinder",
+      "credentials": [{ "accessKey": "mealfinder-dev", "secretKey": "mealfinder-dev-secret" }],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    }
+  ]
+}

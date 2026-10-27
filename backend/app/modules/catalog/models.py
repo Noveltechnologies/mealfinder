@@ -62,6 +62,11 @@ class MealStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+class PhotoUploadStatus(StrEnum):
+    PENDING = "pending"  # waiting for the re-encode job
+    FAILED = "failed"  # the job refused the file; shown to the cook until dismissed
+
+
 class ListingStatus(StrEnum):
     DRAFT = "draft"
     ACTIVE = "active"
@@ -101,9 +106,28 @@ class Meal(IdMixin, TimestampMixin, Base):
     diet: Mapped[str] = mapped_column(String(16))
     allergens: Mapped[list[str]] = mapped_column(_string_array(32), default=list)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    # Object-storage keys of the re-encoded photos, in display order. Never URLs.
+    # Media-bucket keys of the re-encoded photos, in display order. Never URLs. A photo is
+    # added here only once the re-encode job has written it (see MealPhotoUpload).
     photo_keys: Mapped[list[str]] = mapped_column(_string_array(200), default=list)
     status: Mapped[str] = mapped_column(String(16), default=MealStatus.ACTIVE.value)
+
+
+class MealPhotoUpload(IdMixin, TimestampMixin, Base):
+    """An original the cook uploaded, waiting for (or refused by) the re-encode job.
+
+    The id is the upload id the cook was given. When the job succeeds the row is deleted and
+    the photo's key is added to `meals.photo_keys` in the same transaction.
+    """
+
+    __tablename__ = "meal_photo_uploads"
+    __table_args__ = (CheckConstraint(f"status in ({_values(PhotoUploadStatus)})", name="status"),)
+
+    meal_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("meals.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default=PhotoUploadStatus.PENDING.value)
+    # Why the job refused it: an error code from the API's problem types.
+    error: Mapped[str | None] = mapped_column(String(32))
 
 
 class Listing(IdMixin, TimestampMixin, Base):

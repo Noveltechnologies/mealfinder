@@ -38,7 +38,7 @@ Rules, enforced by `backend/tests/unit/test_module_boundaries.py`:
 - `app/core` never imports from `app/modules`.
 - Alembic keeps a **single linear head**, and CI fails if there are two.
 
-Object storage (S3-compatible, MinIO locally) holds meal photos; see ADR 0005. Planned but not wired yet: Redis for rate limits and caching (when load calls for it).
+Object storage (S3-compatible: SeaweedFS locally, Cloudflare R2 in production) holds meal photos; see ADR 0005. Planned but not wired yet: Redis for rate limits and caching (when load calls for it).
 
 ## Consequences
 
