@@ -69,18 +69,23 @@ export async function approvedCook(browser: Browser, kitchen: string): Promise<P
 
   const adminPhone = randomPhone();
   await grantRole(cook, adminPhone, "admin");
-  const admin = await apiSignIn(cook.request, adminPhone);
-  const pending = await cook.request.get(`${API_URL}/api/v1/admin/cooks`, {
+  // The admin gets a context of its own: signing in sets a refresh cookie, which in the
+  // cook's context would replace the cook's session with the admin's.
+  const adminContext = await browser.newContext();
+  const admin = await apiSignIn(adminContext.request, adminPhone);
+  const pending = await adminContext.request.get(`${API_URL}/api/v1/admin/cooks`, {
     params: { status: "pending" },
     headers: admin,
   });
   const cooks = (await pending.json()) as { id: string; display_name: string }[];
   const cookId = cooks.find((c) => c.display_name === kitchen)?.id;
   expect(cookId).toBeTruthy();
-  const approved = await cook.request.post(`${API_URL}/api/v1/admin/cooks/${cookId}/approve`, {
-    headers: admin,
-  });
+  const approved = await adminContext.request.post(
+    `${API_URL}/api/v1/admin/cooks/${cookId}/approve`,
+    { headers: admin },
+  );
   expect(approved.ok()).toBeTruthy();
+  await adminContext.close();
 
   await cook.reload();
   await expect(cook.getByTestId("approval-status")).toHaveText("approved");

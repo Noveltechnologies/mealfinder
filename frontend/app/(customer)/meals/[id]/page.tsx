@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 import { MealPhoto } from "@/components/meal-photo";
 import { api, problemDetail } from "@/lib/api/client";
@@ -13,6 +13,16 @@ import { errorClass } from "@/lib/ui/styles";
 type MealDetail = components["schemas"]["MealDetail"];
 
 export default function MealDetailPage() {
+  // useParams() isn't known when the page is prerendered, so with cacheComponents it has to
+  // sit inside a Suspense boundary.
+  return (
+    <Suspense fallback={<p className="opacity-60">Loading…</p>}>
+      <MealDetailView />
+    </Suspense>
+  );
+}
+
+function MealDetailView() {
   const { id } = useParams<{ id: string }>();
   const [meal, setMeal] = useState<MealDetail | null>(null);
   const [error, setError] = useState<string | null>(null);

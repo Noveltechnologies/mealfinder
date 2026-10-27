@@ -2,16 +2,28 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 
 import { useAuth } from "@/components/auth-provider";
 import type { Role } from "@/lib/auth/session";
+
+const loading = <p className="opacity-60">Loading…</p>;
 
 /**
  * Shows `children` only to signed-in users holding `role`. This is for UX only: the API
  * enforces the same roles on every request.
  */
 export function RoleGate({ role, children }: { role: Role; children: ReactNode }) {
+  // usePathname() on a dynamic route (/cook/meals/[id]) isn't known when the page is
+  // prerendered, so with cacheComponents it has to sit inside a Suspense boundary.
+  return (
+    <Suspense fallback={loading}>
+      <Gate role={role}>{children}</Gate>
+    </Suspense>
+  );
+}
+
+function Gate({ role, children }: { role: Role; children: ReactNode }) {
   const auth = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -23,7 +35,7 @@ export function RoleGate({ role, children }: { role: Role; children: ReactNode }
   }, [auth.status, pathname, router]);
 
   if (auth.status !== "signed-in") {
-    return <p className="opacity-60">Loading…</p>;
+    return loading;
   }
   if (!auth.hasRole(role)) {
     return (

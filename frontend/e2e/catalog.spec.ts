@@ -11,8 +11,8 @@ const PNG = Buffer.from(
 );
 
 /** The image actually loaded (from storage), rather than just being in the page. */
-async function expectLoaded(image: Locator) {
-  await expect(image).toBeVisible();
+async function expectLoaded(image: Locator, timeout?: number) {
+  await expect(image).toBeVisible({ timeout });
   await expect
     .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
     .toBeGreaterThan(0);
@@ -49,7 +49,10 @@ test("a cook lists a meal with a photo and a customer finds it", async ({ browse
   await photos
     .getByLabel("Add photo")
     .setInputFiles({ name: "meal.png", mimeType: "image/png", buffer: PNG });
-  await expectLoaded(photos.getByRole("img", { name: "Photo 1" }));
+  // The worker re-encodes it in the background (it polls every few seconds); until then the
+  // page shows it as processing.
+  await expectLoaded(photos.getByRole("img", { name: "Photo 1" }), 30_000);
+  await expect(photos.getByRole("list", { name: "Photos in progress" })).toHaveCount(0);
 
   // A file that isn't an image is refused in the browser before any upload.
   await photos
@@ -60,7 +63,10 @@ test("a cook lists a meal with a photo and a customer finds it", async ({ browse
   // Put it on sale.
   await cook.getByRole("link", { name: "← Your meals" }).click();
   const row = cook.getByRole("listitem", { name: mealName });
-  await row.getByRole("switch", { name: `On sale: ${mealName}` }).check();
+  // The switch flips once the API has answered, not on the click, so click and then wait.
+  const onSale = row.getByRole("switch", { name: `On sale: ${mealName}` });
+  await onSale.click();
+  await expect(onSale).toBeChecked();
   await expect(cook.getByTestId("active-count")).toHaveText("1 of 5 active");
   await expect(row.getByTestId("listing-status")).toHaveText("On sale");
 
@@ -92,7 +98,8 @@ test("a cook lists a meal with a photo and a customer finds it", async ({ browse
   await expect(customer.getByText("Temple Street")).toHaveCount(0);
 
   // Paused, it disappears from the customer side.
-  await row.getByRole("switch", { name: `On sale: ${mealName}` }).uncheck();
+  await onSale.click();
+  await expect(onSale).not.toBeChecked();
   await expect(cook.getByTestId("active-count")).toHaveText("0 of 5 active");
   await customer.reload();
   await expect(customer.getByText("This meal isn't available right now.")).toBeVisible();
