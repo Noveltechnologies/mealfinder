@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from app.modules.admin import models as _admin_models  # noqa: F401
 from app.modules.admin.router import router as admin_router
 from app.modules.catalog import models as _catalog_models  # noqa: F401
+from app.modules.catalog.router import public_router as meals_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.cooks import models as _cooks_models  # noqa: F401
 from app.modules.cooks.router import router as cooks_router
@@ -28,6 +29,7 @@ ROUTERS: list[APIRouter] = [
     identity_router,
     cooks_router,
     catalog_router,
+    meals_router,
     inventory_router,
     orders_router,
     payments_router,

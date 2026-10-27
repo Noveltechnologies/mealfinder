@@ -33,11 +33,12 @@ Rules, enforced by `backend/tests/unit/test_module_boundaries.py`:
 
 - A module may import another only if the table above allows it, and only that module's public `service` or `schemas`. Never its `models`, `router` or internals.
 - Rows in another module are referenced **by id only**: no cross-module ORM relationships and no joins across module tables. A database foreign key to another module's table is fine, and may even point against the import direction, because it creates no code dependency. For example, `cook_shop_assignments` (cooks) references `partner_shops` (logistics).
+- When a query must filter on another module's rule, the owning module's service hands out the filter instead of the caller reading its tables. For example, the public meal list keeps only approved cooks through `cooks.service.approved_cook_ids()`, a subquery that cooks builds and owns.
 - Reacting to something that happened in another module is done through outbox events (ADR 0002). This is also how a module reaches "upstream" without breaking the dependency direction (for example, `payments` telling `orders` that a capture succeeded).
 - `app/core` never imports from `app/modules`.
 - Alembic keeps a **single linear head**, and CI fails if there are two.
 
-Planned but not wired yet: object storage for meal photos (with catalog), and Redis for rate limits and caching (when load calls for it).
+Object storage (S3-compatible, MinIO locally) holds meal photos; see ADR 0005. Planned but not wired yet: Redis for rate limits and caching (when load calls for it).
 
 ## Consequences
 

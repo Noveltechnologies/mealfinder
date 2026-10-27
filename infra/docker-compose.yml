@@ -5,6 +5,10 @@ x-backend-env: &backend-env
   MF_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@db:5432/mealfinder
   MF_JWT_SECRET: ${MF_JWT_SECRET:-local-compose-secret-not-for-production}
   MF_CORS_ORIGINS: '["http://localhost:3000"]'
+  # Containers reach storage as minio:9000; browsers reach it on the host port.
+  MF_S3_ENDPOINT_URL: http://minio:9000
+  MF_S3_PUBLIC_ENDPOINT_URL: http://localhost:${MF_S3_PORT:-9000}
+  MF_S3_PUBLIC_BASE_URL: http://localhost:${MF_S3_PORT:-9000}/mealfinder-media
 
 services:
   db:
@@ -21,12 +25,25 @@ services:
       timeout: 3s
       retries: 30
 
+  # S3-compatible storage for meal photos. MinIO no longer publishes official images, so
+  # this is pgsty's community build of MinIO, pinned to a release.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports: ["${MF_S3_PORT:-9000}:9000", "${MF_S3_CONSOLE_PORT:-9001}:9001"]
+    volumes: [media:/data]
+
+  # Applies database migrations, then creates the media bucket and its policies.
   migrate:
     build: ../backend
     environment: *backend-env
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.core.storage"]
     depends_on:
       db: { condition: service_healthy }
+      minio: { condition: service_started }
 
   api:
     build: ../backend
@@ -59,3 +76,4 @@ services:
 
 volumes:
   pgdata:
+  media:

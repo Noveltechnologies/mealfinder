@@ -36,6 +36,13 @@ class ConflictError(AppError):
     code = "conflict"
 
 
+class UnprocessableError(AppError):
+    """Well-formed input the server still can't accept, such as a file that isn't an image."""
+
+    status_code = 422
+    code = "unprocessable"
+
+
 class UnauthorizedError(AppError):
     status_code = 401
     code = "unauthorized"

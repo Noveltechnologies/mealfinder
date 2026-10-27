@@ -1,6 +1,24 @@
 {
   "components": {
     "schemas": {
+      "Allergen": {
+        "description": "The allergens FSSAI labelling rules require to be declared.",
+        "enum": [
+          "gluten",
+          "crustacean",
+          "egg",
+          "fish",
+          "peanut",
+          "soy",
+          "milk",
+          "tree_nut",
+          "sesame",
+          "mustard",
+          "sulphite"
+        ],
+        "title": "Allergen",
+        "type": "string"
+      },
       "ApprovalStatus": {
         "enum": [
           "pending",
@@ -145,6 +163,32 @@
         "title": "CookAdminOut",
         "type": "object"
       },
+      "CookMealsOut": {
+        "properties": {
+          "active_limit": {
+            "default": 5,
+            "title": "Active Limit",
+            "type": "integer"
+          },
+          "active_listings": {
+            "title": "Active Listings",
+            "type": "integer"
+          },
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/MealCookOut"
+            },
+            "title": "Meals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meals",
+          "active_listings"
+        ],
+        "title": "CookMealsOut",
+        "type": "object"
+      },
       "CookProfileCreate": {
         "properties": {
           "bio": {
@@ -282,6 +326,34 @@
         "title": "CookProfileUpdate",
         "type": "object"
       },
+      "Cuisine": {
+        "enum": [
+          "andhra",
+          "telangana",
+          "hyderabadi",
+          "south_indian",
+          "north_indian",
+          "chettinad",
+          "kerala",
+          "bengali",
+          "gujarati",
+          "indo_chinese",
+          "continental",
+          "other"
+        ],
+        "title": "Cuisine",
+        "type": "string"
+      },
+      "Diet": {
+        "enum": [
+          "veg",
+          "non_veg",
+          "vegan",
+          "jain"
+        ],
+        "title": "Diet",
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -415,6 +487,501 @@
         "title": "HomeAddressOut",
         "type": "object"
       },
+      "ListingCookOut": {
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "meal_id": {
+            "format": "uuid",
+            "title": "Meal Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ListingStatus"
+          }
+        },
+        "required": [
+          "id",
+          "meal_id",
+          "status",
+          "created_at",
+          "activated_at"
+        ],
+        "title": "ListingCookOut",
+        "type": "object"
+      },
+      "ListingCreate": {
+        "properties": {
+          "activate": {
+            "default": false,
+            "title": "Activate",
+            "type": "boolean"
+          },
+          "meal_id": {
+            "format": "uuid",
+            "title": "Meal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meal_id"
+        ],
+        "title": "ListingCreate",
+        "type": "object"
+      },
+      "ListingStatus": {
+        "enum": [
+          "draft",
+          "active",
+          "paused",
+          "retired"
+        ],
+        "title": "ListingStatus",
+        "type": "string"
+      },
+      "MealCard": {
+        "description": "One meal in the customer's list.",
+        "properties": {
+          "allergens": {
+            "items": {
+              "$ref": "#/components/schemas/Allergen"
+            },
+            "title": "Allergens",
+            "type": "array"
+          },
+          "cook_name": {
+            "title": "Cook Name",
+            "type": "string"
+          },
+          "cuisine": {
+            "$ref": "#/components/schemas/Cuisine"
+          },
+          "diet": {
+            "$ref": "#/components/schemas/Diet"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "listing_id": {
+            "format": "uuid",
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb Url"
+          }
+        },
+        "required": [
+          "id",
+          "listing_id",
+          "name",
+          "cuisine",
+          "diet",
+          "allergens",
+          "price",
+          "thumb_url",
+          "cook_name"
+        ],
+        "title": "MealCard",
+        "type": "object"
+      },
+      "MealCookOut": {
+        "properties": {
+          "allergens": {
+            "items": {
+              "$ref": "#/components/schemas/Allergen"
+            },
+            "title": "Allergens",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cuisine": {
+            "$ref": "#/components/schemas/Cuisine"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "diet": {
+            "$ref": "#/components/schemas/Diet"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "listing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListingCookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MealStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "cuisine",
+          "diet",
+          "allergens",
+          "price",
+          "status",
+          "photos",
+          "listing",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MealCookOut",
+        "type": "object"
+      },
+      "MealCreate": {
+        "properties": {
+          "allergens": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Allergen"
+            },
+            "maxItems": 11,
+            "title": "Allergens",
+            "type": "array"
+          },
+          "cuisine": {
+            "$ref": "#/components/schemas/Cuisine"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "diet": {
+            "$ref": "#/components/schemas/Diet"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          }
+        },
+        "required": [
+          "name",
+          "cuisine",
+          "diet",
+          "price"
+        ],
+        "title": "MealCreate",
+        "type": "object"
+      },
+      "MealDetail": {
+        "properties": {
+          "allergens": {
+            "items": {
+              "$ref": "#/components/schemas/Allergen"
+            },
+            "title": "Allergens",
+            "type": "array"
+          },
+          "cook_name": {
+            "title": "Cook Name",
+            "type": "string"
+          },
+          "cuisine": {
+            "$ref": "#/components/schemas/Cuisine"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "diet": {
+            "$ref": "#/components/schemas/Diet"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "listing_id": {
+            "format": "uuid",
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "thumb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb Url"
+          }
+        },
+        "required": [
+          "id",
+          "listing_id",
+          "name",
+          "cuisine",
+          "diet",
+          "allergens",
+          "price",
+          "thumb_url",
+          "cook_name",
+          "description",
+          "photos"
+        ],
+        "title": "MealDetail",
+        "type": "object"
+      },
+      "MealPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MealCard"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "MealPage",
+        "type": "object"
+      },
+      "MealStatus": {
+        "enum": [
+          "active",
+          "archived"
+        ],
+        "title": "MealStatus",
+        "type": "string"
+      },
+      "MealUpdate": {
+        "properties": {
+          "allergens": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Allergen"
+                },
+                "maxItems": 11,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allergens"
+          },
+          "cuisine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cuisine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "diet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Diet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "MealUpdate",
+        "type": "object"
+      },
       "OtpRequest": {
         "properties": {
           "phone": {
@@ -463,6 +1030,117 @@
           "code"
         ],
         "title": "OtpVerify",
+        "type": "object"
+      },
+      "PhotoOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "thumb_url"
+        ],
+        "title": "PhotoOut",
+        "type": "object"
+      },
+      "PhotoUploadDone": {
+        "properties": {
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id"
+        ],
+        "title": "PhotoUploadDone",
+        "type": "object"
+      },
+      "PhotoUploadOut": {
+        "description": "POST `fields` and then the file (as the last field, named `file`) to `url`.",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "url",
+          "fields",
+          "max_bytes",
+          "expires_in"
+        ],
+        "title": "PhotoUploadOut",
+        "type": "object"
+      },
+      "PhotoUploadRequest": {
+        "properties": {
+          "content_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ],
+            "title": "Content Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_type"
+        ],
+        "title": "PhotoUploadRequest",
+        "type": "object"
+      },
+      "PublicPhoto": {
+        "properties": {
+          "thumb_url": {
+            "title": "Thumb Url",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "thumb_url"
+        ],
+        "title": "PublicPhoto",
         "type": "object"
       },
       "ReasonIn": {
@@ -1004,13 +1682,206 @@
     },
     "/api/v1/catalog/listings": {
       "post": {
-        "description": "Stub until listings land (Phase 2). The approved-cook check already runs, so the\nauthorization contract is in force: unapproved cooks get 403, approved ones 501.",
+        "description": "List a meal, as a draft or (with `activate`) active at once. A meal has one listing\nat a time, and a cook at most five active ones (409 `active_listing_limit`).",
         "operationId": "catalog_create_listing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListingCreate"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ListingCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Listing",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/listings/{listing_id}/activate": {
+      "post": {
+        "operationId": "catalog_activate_listing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Listing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Activate Listing",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/listings/{listing_id}/pause": {
+      "post": {
+        "operationId": "catalog_pause_listing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Listing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pause Listing",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/listings/{listing_id}/retire": {
+      "post": {
+        "operationId": "catalog_retire_listing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "listing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Listing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retire Listing",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/meals": {
+      "get": {
+        "description": "Your meals, each with its current listing, and how many listings are active.",
+        "operationId": "catalog_list_my_meals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookMealsOut"
+                }
               }
             },
             "description": "Successful Response"
@@ -1021,7 +1892,331 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Listing",
+        "summary": "List My Meals",
+        "tags": [
+          "catalog"
+        ]
+      },
+      "post": {
+        "operationId": "catalog_create_meal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Meal",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/meals/{meal_id}": {
+      "get": {
+        "operationId": "catalog_get_my_meal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Meal",
+        "tags": [
+          "catalog"
+        ]
+      },
+      "patch": {
+        "description": "Edit a meal. Setting `status` to `archived` also retires its listing.",
+        "operationId": "catalog_update_meal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Meal",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/meals/{meal_id}/photos": {
+      "post": {
+        "description": "Step 2: check the uploaded file, strip its metadata, make a thumbnail, attach it.",
+        "operationId": "catalog_add_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoUploadDone"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Photo",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/meals/{meal_id}/photos/uploads": {
+      "post": {
+        "description": "Step 1 of adding a photo: a presigned POST to upload one JPEG, PNG or WebP (5 MB max)\nstraight to storage. Then call `POST .../photos` with the `upload_id`.",
+        "operationId": "catalog_start_photo_upload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Photo Upload",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/meals/{meal_id}/photos/{photo_id}": {
+      "delete": {
+        "operationId": "catalog_delete_photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealCookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Photo",
         "tags": [
           "catalog"
         ]
@@ -1231,6 +2426,159 @@
         "summary": "Resubmit",
         "tags": [
           "cooks"
+        ]
+      }
+    },
+    "/api/v1/meals": {
+      "get": {
+        "description": "Meals on sale now, city-wide, newest first.",
+        "operationId": "meals_browse_meals",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cuisine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Cuisine"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cuisine"
+            }
+          },
+          {
+            "description": "`veg` also matches vegan and Jain meals",
+            "in": "query",
+            "name": "diet",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Diet"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`veg` also matches vegan and Jain meals",
+              "title": "Diet"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Browse Meals",
+        "tags": [
+          "meals"
+        ]
+      }
+    },
+    "/api/v1/meals/{meal_id}": {
+      "get": {
+        "description": "A meal on sale. Meals that aren't currently listed are a 404.",
+        "operationId": "meals_get_meal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meal",
+        "tags": [
+          "meals"
         ]
       }
     },

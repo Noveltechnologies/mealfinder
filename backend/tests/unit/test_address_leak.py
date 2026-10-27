@@ -71,6 +71,13 @@ def test_no_public_response_has_address_fields() -> None:
     assert leaks(create_app()) == {}
 
 
+def test_customer_and_cook_catalog_apis_are_checked() -> None:
+    paths = create_app().openapi()["paths"]
+    checked = [p for p in paths if not p.startswith(ALLOWED_PREFIXES)]
+    for path in ("/api/v1/meals", "/api/v1/meals/{meal_id}", "/api/v1/catalog/meals"):
+        assert path in checked
+
+
 def test_the_allowlist_covers_only_cook_self_and_admin() -> None:
     paths = create_app().openapi()["paths"]
     exempt = sorted(p for p in paths if p.startswith(ALLOWED_PREFIXES))

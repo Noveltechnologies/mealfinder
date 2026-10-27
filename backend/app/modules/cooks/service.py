@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import select, update
+from sqlalchemy import Select, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.identity.service as identity
@@ -271,6 +271,43 @@ async def active_shop(db: AsyncSession, cook_id: uuid.UUID) -> uuid.UUID | None:
     )
 
 
+# --- Public facts for other modules ----------------------------------------------------------
+
+
+def approved_cook_ids() -> Select[uuid.UUID]:
+    """A subquery of currently approved cooks' ids, for filtering customer-facing queries.
+
+    Cooks owns what "approved" means; callers use this instead of reading cook_profiles.
+    """
+    return select(CookProfile.id).where(
+        CookProfile.approval_status == ApprovalStatus.APPROVED.value
+    )
+
+
+async def display_names(db: AsyncSession, cook_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Display names by cook id: the only cook detail customers ever see."""
+    if not cook_ids:
+        return {}
+    rows = await db.execute(
+        select(CookProfile.id, CookProfile.display_name).where(CookProfile.id.in_(cook_ids))
+    )
+    return {cook_id: name for cook_id, name in rows}
+
+
+async def lock_approved_cook(db: AsyncSession, cook_id: uuid.UUID) -> None:
+    """Lock the cook's profile row until the transaction ends, and check it is approved.
+
+    Serializes per-cook invariants that span several rows (the five-active-listings cap):
+    the profile row always exists, so even a cook's first insert has something to lock.
+    Re-checking approval under the lock also closes the gap after the route's own check.
+    """
+    status = await db.scalar(
+        select(CookProfile.approval_status).where(CookProfile.id == cook_id).with_for_update()
+    )
+    if status != ApprovalStatus.APPROVED.value:
+        raise ForbiddenError("Only approved cooks can do this", code="cook_not_approved")
+
+
 # --- Authorization for other modules ---------------------------------------------------------
 
 
@@ -280,6 +317,15 @@ class ApprovedCook:
     cook_id: uuid.UUID
 
 
+@dataclass(frozen=True)
+class AnyCook:
+    """A cook with a profile, in any approval status."""
+
+    principal: Principal
+    cook_id: uuid.UUID
+    approval_status: ApprovalStatus
+
+
 async def _approved_cook(principal: CurrentPrincipal, db: SessionDep) -> ApprovedCook:
     profile = await _profile_for_user(db, principal.user_id)
     if profile is None or profile.approval_status != ApprovalStatus.APPROVED.value:
@@ -287,6 +333,19 @@ async def _approved_cook(principal: CurrentPrincipal, db: SessionDep) -> Approve
     return ApprovedCook(principal=principal, cook_id=profile.id)
 
 
+async def _any_cook(principal: CurrentPrincipal, db: SessionDep) -> AnyCook:
+    profile = await _profile_for_user(db, principal.user_id)
+    if profile is None:
+        raise ForbiddenError("You haven't applied as a cook yet", code="no_cook_profile")
+    return AnyCook(
+        principal=principal,
+        cook_id=profile.id,
+        approval_status=ApprovalStatus(profile.approval_status),
+    )
+
+
 # Route dependency: the caller is a cook whose profile is currently approved.
 require_approved_cook = Depends(_approved_cook)
 RequireApprovedCook = Annotated[ApprovedCook, require_approved_cook]
+# Route dependency for read-only cook pages: any cook with a profile, approved or not.
+CurrentCook = Annotated[AnyCook, Depends(_any_cook)]

@@ -14,6 +14,8 @@ dependencies = [
     "pyjwt>=2.10",
     "httpx>=0.28",
     "geoalchemy2>=0.15",
+    "boto3>=1.43.119",
+    "pillow>=13.0.0",
 ]
 
 [dependency-groups]
@@ -23,6 +25,7 @@ dev = [
     "aiosqlite>=0.20",
     "ruff>=0.8",
     "mypy>=1.13",
+    "types-boto3[s3]>=1.43.119",
 ]
 
 [tool.uv]

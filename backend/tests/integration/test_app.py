@@ -54,6 +54,7 @@ async def test_dev_otp_route_is_absent_outside_local_and_test() -> None:
         sms_provider="msg91",
         msg91_auth_key="key",
         msg91_otp_template_id="tpl",
+        s3_access_key="media-key",
     )
     body = await _problem_for(create_app(settings), "/api/v1/auth/_dev/last-otp?phone=%2B911")
     assert body["_status"] == 404

@@ -21,7 +21,9 @@ import app.core.outbox
 import app.modules
 from app.core.db import Base, get_session
 from app.core.sms import ConsoleSmsSender, get_sms_sender
+from app.core.storage import get_storage
 from app.main import create_app
+from tests.fakes import MemoryStorage
 
 
 @pytest.fixture
@@ -61,7 +63,19 @@ def sms() -> ConsoleSmsSender:
 
 
 @pytest.fixture
-def app(sessionmaker: async_sessionmaker[AsyncSession], sms: ConsoleSmsSender) -> FastAPI:
+def storage() -> MemoryStorage:
+    return MemoryStorage()
+
+
+@pytest.fixture
+def on_postgres() -> bool:
+    return bool(os.environ.get("MF_TEST_DATABASE_URL"))
+
+
+@pytest.fixture
+def app(
+    sessionmaker: async_sessionmaker[AsyncSession], sms: ConsoleSmsSender, storage: MemoryStorage
+) -> FastAPI:
     app = create_app()
 
     async def test_session() -> AsyncIterator[AsyncSession]:
@@ -75,6 +89,7 @@ def app(sessionmaker: async_sessionmaker[AsyncSession], sms: ConsoleSmsSender) -
 
     app.dependency_overrides[get_session] = test_session
     app.dependency_overrides[get_sms_sender] = lambda: sms
+    app.dependency_overrides[get_storage] = lambda: storage
     return app
 
 

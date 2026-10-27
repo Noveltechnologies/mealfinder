@@ -205,11 +205,162 @@ export interface paths {
         put?: never;
         /**
          * Create Listing
-         * @description Stub until listings land (Phase 2). The approved-cook check already runs, so the
-         *     authorization contract is in force: unapproved cooks get 403, approved ones 501.
+         * @description List a meal, as a draft or (with `activate`) active at once. A meal has one listing
+         *     at a time, and a cook at most five active ones (409 `active_listing_limit`).
          */
         post: operations["catalog_create_listing"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/listings/{listing_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Listing */
+        post: operations["catalog_activate_listing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/listings/{listing_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause Listing */
+        post: operations["catalog_pause_listing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/listings/{listing_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire Listing */
+        post: operations["catalog_retire_listing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/meals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Meals
+         * @description Your meals, each with its current listing, and how many listings are active.
+         */
+        get: operations["catalog_list_my_meals"];
+        put?: never;
+        /** Create Meal */
+        post: operations["catalog_create_meal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/meals/{meal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Meal */
+        get: operations["catalog_get_my_meal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Meal
+         * @description Edit a meal. Setting `status` to `archived` also retires its listing.
+         */
+        patch: operations["catalog_update_meal"];
+        trace?: never;
+    };
+    "/api/v1/catalog/meals/{meal_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Photo
+         * @description Step 2: check the uploaded file, strip its metadata, make a thumbnail, attach it.
+         */
+        post: operations["catalog_add_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/meals/{meal_id}/photos/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Photo Upload
+         * @description Step 1 of adding a photo: a presigned POST to upload one JPEG, PNG or WebP (5 MB max)
+         *     straight to storage. Then call `POST .../photos` with the `upload_id`.
+         */
+        post: operations["catalog_start_photo_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/meals/{meal_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Photo */
+        delete: operations["catalog_delete_photo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -282,6 +433,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse Meals
+         * @description Meals on sale now, city-wide, newest first.
+         */
+        get: operations["meals_browse_meals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/{meal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Meal
+         * @description A meal on sale. Meals that aren't currently listed are a 404.
+         */
+        get: operations["meals_get_meal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -303,6 +494,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Allergen
+         * @description The allergens FSSAI labelling rules require to be declared.
+         * @enum {string}
+         */
+        Allergen: "gluten" | "crustacean" | "egg" | "fish" | "peanut" | "soy" | "milk" | "tree_nut" | "sesame" | "mustard" | "sulphite";
         /**
          * ApprovalStatus
          * @enum {string}
@@ -350,6 +547,18 @@ export interface components {
              */
             user_id: string;
         };
+        /** CookMealsOut */
+        CookMealsOut: {
+            /**
+             * Active Limit
+             * @default 5
+             */
+            active_limit: number;
+            /** Active Listings */
+            active_listings: number;
+            /** Meals */
+            meals: components["schemas"]["MealCookOut"][];
+        };
         /** CookProfileCreate */
         CookProfileCreate: {
             /** Bio */
@@ -391,6 +600,16 @@ export interface components {
             /** Display Name */
             display_name?: string | null;
         };
+        /**
+         * Cuisine
+         * @enum {string}
+         */
+        Cuisine: "andhra" | "telangana" | "hyderabadi" | "south_indian" | "north_indian" | "chettinad" | "kerala" | "bengali" | "gujarati" | "indo_chinese" | "continental" | "other";
+        /**
+         * Diet
+         * @enum {string}
+         */
+        Diet: "veg" | "non_veg" | "vegan" | "jain";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -436,6 +655,180 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ListingCookOut */
+        ListingCookOut: {
+            /** Activated At */
+            activated_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Meal Id
+             * Format: uuid
+             */
+            meal_id: string;
+            status: components["schemas"]["ListingStatus"];
+        };
+        /** ListingCreate */
+        ListingCreate: {
+            /**
+             * Activate
+             * @default false
+             */
+            activate: boolean;
+            /**
+             * Meal Id
+             * Format: uuid
+             */
+            meal_id: string;
+        };
+        /**
+         * ListingStatus
+         * @enum {string}
+         */
+        ListingStatus: "draft" | "active" | "paused" | "retired";
+        /**
+         * MealCard
+         * @description One meal in the customer's list.
+         */
+        MealCard: {
+            /** Allergens */
+            allergens: components["schemas"]["Allergen"][];
+            /** Cook Name */
+            cook_name: string;
+            cuisine: components["schemas"]["Cuisine"];
+            diet: components["schemas"]["Diet"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price: string;
+            /** Thumb Url */
+            thumb_url: string | null;
+        };
+        /** MealCookOut */
+        MealCookOut: {
+            /** Allergens */
+            allergens: components["schemas"]["Allergen"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            cuisine: components["schemas"]["Cuisine"];
+            /** Description */
+            description: string | null;
+            diet: components["schemas"]["Diet"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            listing: components["schemas"]["ListingCookOut"] | null;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoOut"][];
+            /** Price */
+            price: string;
+            status: components["schemas"]["MealStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** MealCreate */
+        MealCreate: {
+            /**
+             * Allergens
+             * @default []
+             */
+            allergens: components["schemas"]["Allergen"][];
+            cuisine: components["schemas"]["Cuisine"];
+            /** Description */
+            description?: string | null;
+            diet: components["schemas"]["Diet"];
+            /** Name */
+            name: string;
+            /** Price */
+            price: number | string;
+        };
+        /** MealDetail */
+        MealDetail: {
+            /** Allergens */
+            allergens: components["schemas"]["Allergen"][];
+            /** Cook Name */
+            cook_name: string;
+            cuisine: components["schemas"]["Cuisine"];
+            /** Description */
+            description: string | null;
+            diet: components["schemas"]["Diet"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Name */
+            name: string;
+            /** Photos */
+            photos: components["schemas"]["PublicPhoto"][];
+            /** Price */
+            price: string;
+            /** Thumb Url */
+            thumb_url: string | null;
+        };
+        /** MealPage */
+        MealPage: {
+            /** Items */
+            items: components["schemas"]["MealCard"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * MealStatus
+         * @enum {string}
+         */
+        MealStatus: "active" | "archived";
+        /** MealUpdate */
+        MealUpdate: {
+            /** Allergens */
+            allergens?: components["schemas"]["Allergen"][] | null;
+            cuisine?: components["schemas"]["Cuisine"] | null;
+            /** Description */
+            description?: string | null;
+            diet?: components["schemas"]["Diet"] | null;
+            /** Name */
+            name?: string | null;
+            /** Price */
+            price?: number | string | null;
+            status?: components["schemas"]["MealStatus"] | null;
+        };
         /** OtpRequest */
         OtpRequest: {
             /** Phone */
@@ -454,6 +847,59 @@ export interface components {
             code: string;
             /** Phone */
             phone: string;
+        };
+        /** PhotoOut */
+        PhotoOut: {
+            /** Id */
+            id: string;
+            /** Thumb Url */
+            thumb_url: string;
+            /** Url */
+            url: string;
+        };
+        /** PhotoUploadDone */
+        PhotoUploadDone: {
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+        };
+        /**
+         * PhotoUploadOut
+         * @description POST `fields` and then the file (as the last field, named `file`) to `url`.
+         */
+        PhotoUploadOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Fields */
+            fields: {
+                [key: string]: string;
+            };
+            /** Max Bytes */
+            max_bytes: number;
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+            /** Url */
+            url: string;
+        };
+        /** PhotoUploadRequest */
+        PhotoUploadRequest: {
+            /**
+             * Content Type
+             * @enum {string}
+             */
+            content_type: "image/jpeg" | "image/png" | "image/webp";
+        };
+        /** PublicPhoto */
+        PublicPhoto: {
+            /** Thumb Url */
+            thumb_url: string;
+            /** Url */
+            url: string;
         };
         /** ReasonIn */
         ReasonIn: {
@@ -796,7 +1242,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingCreate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -804,7 +1254,330 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ListingCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_activate_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_pause_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_retire_listing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_list_my_meals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CookMealsOut"];
+                };
+            };
+        };
+    };
+    catalog_create_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_get_my_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_update_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_add_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoUploadDone"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_start_photo_upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoUploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_delete_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealCookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -962,6 +1735,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CookProfileOut"];
+                };
+            };
+        };
+    };
+    meals_browse_meals: {
+        parameters: {
+            query?: {
+                cuisine?: components["schemas"]["Cuisine"] | null;
+                /** @description `veg` also matches vegan and Jain meals */
+                diet?: components["schemas"]["Diet"] | null;
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    meals_get_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

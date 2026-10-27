@@ -10,6 +10,8 @@ PROD = {
     "sms_provider": "msg91",
     "msg91_auth_key": "key",
     "msg91_otp_template_id": "tpl",
+    "s3_access_key": "media-key",
+    "s3_secret_key": "media-secret",
 }
 
 
@@ -25,6 +27,7 @@ def test_complete_production_settings_are_accepted() -> None:
         {"sms_provider": "console"},
         {"msg91_auth_key": ""},
         {"msg91_otp_template_id": ""},
+        {"s3_access_key": "minioadmin"},
     ],
 )
 def test_production_refuses_dev_defaults(override: dict[str, str]) -> None:

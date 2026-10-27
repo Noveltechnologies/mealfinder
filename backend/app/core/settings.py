@@ -5,6 +5,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-only-secret-never-use-outside-local"  # noqa: S105  refused outside local/test
+DEV_S3_ACCESS_KEY = "minioadmin"  # MinIO's default root user
 
 
 class Settings(BaseSettings):
@@ -36,6 +37,16 @@ class Settings(BaseSettings):
     msg91_otp_template_id: str = ""
     msg91_base_url: str = "https://control.msg91.com"
 
+    # S3-compatible object storage (MinIO locally). The API reaches it at s3_endpoint_url;
+    # browsers upload to s3_public_endpoint_url and load images from s3_public_base_url.
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_public_endpoint_url: str = "http://localhost:9000"
+    s3_public_base_url: str = "http://localhost:9000/mealfinder-media"
+    s3_bucket: str = "mealfinder-media"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = DEV_S3_ACCESS_KEY
+    s3_secret_key: str = "minioadmin"  # noqa: S105  refused outside local/test with the key
+
     cors_origins: list[str] = ["http://localhost:3000"]
     log_level: str = "INFO"
     log_json: bool = True
@@ -58,6 +69,8 @@ class Settings(BaseSettings):
             raise ValueError("MF_SMS_PROVIDER must be msg91 outside local/test")
         if not (self.msg91_auth_key and self.msg91_otp_template_id):
             raise ValueError("MF_MSG91_AUTH_KEY and MF_MSG91_OTP_TEMPLATE_ID are required")
+        if self.s3_access_key == DEV_S3_ACCESS_KEY:
+            raise ValueError("MF_S3_ACCESS_KEY and MF_S3_SECRET_KEY must be set outside local/test")
         return self
 
 

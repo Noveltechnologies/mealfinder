@@ -52,8 +52,15 @@ jobs:
     env:
       MF_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@localhost:5432/mealfinder
       MF_TEST_DATABASE_URL: postgresql+asyncpg://mealfinder:mealfinder@localhost:5432/mealfinder_test
+      MF_TEST_S3_ENDPOINT_URL: http://localhost:9000
     steps:
       - uses: actions/checkout@v4
+      # Not a service container: MinIO needs a `server` command, which services can't pass.
+      - name: Start MinIO
+        run: |
+          docker run --detach --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
